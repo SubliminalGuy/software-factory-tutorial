@@ -664,6 +664,7 @@ export function LinkPopover({
 		target: string;
 	} | null>(null);
 	const positionRequestIdRef = useRef(0);
+	const autofillSelectPendingRef = useRef(false);
 	const [animatePosition, setAnimatePosition] = useState(false);
 	const previewButtonRef = usePreviewRevealAnimation({
 		mode: machineState.mode,
@@ -946,6 +947,10 @@ export function LinkPopover({
 							if (!canAutofillLinkFromClipboard(href)) return;
 							updateLinkMark(editor, link, href);
 							setHrefValue(href);
+							// Writing the autofilled URL into the controlled input on the
+							// next commit collapses the selection made when the popover
+							// opened, so mark the value for re-selection.
+							autofillSelectPendingRef.current = true;
 							setActiveLink({ ...link, ...linkAttrsForHref(href) });
 							dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
 						})
@@ -1001,6 +1006,21 @@ export function LinkPopover({
 			inputRef.current?.select();
 		});
 	}, [machineState.mode]);
+
+	// ── Re-select the input once a clipboard autofill commits ───────
+	// The clipboard autofill resolves after the effect above has focused and
+	// selected the input, and writing the autofilled URL into the controlled
+	// input collapses that selection (caret moves to the end). Select the
+	// full value again after the autofill's value commits, so a following
+	// paste replaces the URL instead of appending a second copy.
+	useLayoutEffect(() => {
+		if (!autofillSelectPendingRef.current) return;
+		autofillSelectPendingRef.current = false;
+		if (machineState.mode !== "actions") return;
+		const input = inputRef.current;
+		if (!input || document.activeElement !== input) return;
+		input.select();
+	});
 
 	// ── Ghost text decoration management ────────────────────────────
 	useEffect(() => {
